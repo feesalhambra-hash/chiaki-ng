@@ -1,0 +1,45 @@
+name: Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-protobuf nasm ninja-build
+          sudo rm -rf $ANDROID_HOME/ndk/28.*
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;26.1.10909125" "cmake;3.22.1"
+
+      - name: Build Debug APK
+        working-directory: android
+        run: |
+          sed -i 's/compileSdk.*/compileSdk 34\n    ndkVersion "26.1.10909125"/g' app/build.gradle
+          sed -i 's/okhttp3.MediaType.parse/okhttp3.MediaType.Companion.parse/g' app/src/main/java/com/metallic/chiaki/stream/StreamActivity.kt
+          sed -i 's/okhttp3.RequestBody.create/okhttp3.RequestBody.Companion.create/g' app/src/main/java/com/metallic/chiaki/stream/StreamActivity.kt
+          sed -i 's/response.body()/response.body/g' app/src/main/java/com/metallic/chiaki/stream/StreamActivity.kt
+          sed -i 's/gemini-3.5-flash-lite/gemini-2.5-flash-lite/g' app/src/main/java/com/metallic/chiaki/stream/StreamActivity.kt
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: SardClone-APK
+          path: android/app/build/outputs/apk/debug/*.apk
