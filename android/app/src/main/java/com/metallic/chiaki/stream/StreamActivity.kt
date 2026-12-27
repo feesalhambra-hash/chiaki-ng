@@ -425,3 +425,103 @@ class TextureViewTransform(private val videoProfile: ConnectVideoProfile, privat
 
 
 data class Resolution(val width: Float, val height: Float)
+
+class SardTranslator(
+    private val surfaceView: android.view.SurfaceView,
+    private val onTranslated: (String) -> Unit
+) {
+    private val apiKey = "AQ.Ab8RN6L9-oGM0ztdM896Dxv30ggumvVV97yd2pj4dsSSNMKW5w"
+    private val recognizer = com.google.mlkit.vision.text.TextRecognition.getClient(
+        com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS
+    )
+    private val client = okhttp3.OkHttpClient()
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var isRunning = false
+    private var lastText = ""
+
+    private val captureRunnable = object : Runnable {
+        override fun run() {
+            if (!isRunning) return
+            captureFrame()
+            handler.postDelayed(this, 1500L)
+        }
+    }
+
+    fun start() {
+        if (isRunning) return
+        isRunning = true
+        handler.post(captureRunnable)
+    }
+
+    fun stop() {
+        isRunning = false
+        handler.removeCallbacks(captureRunnable)
+    }
+
+    private fun captureFrame() {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.N) return
+        val width = surfaceView.width
+        val height = surfaceView.height
+        if (width <= 0 || height <= 0 || !surfaceView.holder.surface.isValid) return
+
+        val bitmap = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888)
+        try {
+            android.view.PixelCopy.request(surfaceView, bitmap, { copyResult ->
+                if (copyResult == android.view.PixelCopy.SUCCESS) {
+                    val bottomY = (height * 0.65).toInt()
+                    val cropHeight = height - bottomY
+                    if (cropHeight > 10) {
+                        val cropped = android.graphics.Bitmap.createBitmap(bitmap, 0, bottomY, width, cropHeight)
+                        processImage(cropped)
+                    }
+                }
+            }, handler)
+        } catch (_: Exception) {}
+    }
+
+    private fun processImage(bitmap: android.graphics.Bitmap) {
+        val image = com.google.mlkit.vision.common.InputImage.fromBitmap(bitmap, 0)
+        recognizer.process(image)
+            .addOnSuccessListener { visionText ->
+                val cleanText = visionText.text.replace("\n", " ").trim()
+                if (cleanText.length > 4 && cleanText != lastText) {
+                    lastText = cleanText
+                    translateWithGemini(cleanText)
+                }
+            }
+    }
+
+    private fun translateWithGemini(englishText: String) {
+        val host = "generativelanguage." + "googleapis.com"
+        val path = "/v1beta/models/gemini-3.5-flash-lite:generateContent"
+        val url = "https://$host$path?key=$apiKey"
+        val prompt = "ترجم حوار اللعبة التالي إلى العربية الفصحى السلسة كسطر واحد مختصر بدون أي مقدمات:\n$englishText"
+        val jsonBody = org.json.JSONObject().put(
+            "contents", org.json.JSONArray().put(
+                org.json.JSONObject().put("parts", org.json.JSONArray().put(org.json.JSONObject().put("text", prompt)))
+            )
+        )
+
+        val body = okhttp3.RequestBody.create(
+            okhttp3.MediaType.parse("application/json; charset=utf-8"),
+            jsonBody.toString()
+        )
+        val request = okhttp3.Request.Builder().url(url).post(body).build()
+
+        client.newCall(request).enqueue(object : okhttp3.Callback {
+            override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {}
+            override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
+                val respStr = response.body()?.string() ?: return
+                try {
+                    val arText = org.json.JSONObject(respStr)
+                        .getJSONArray("candidates").getJSONObject(0)
+                        .getJSONObject("content").getJSONArray("parts")
+                        .getJSONObject(0).getString("text").trim()
+                    if (arText.isNotEmpty()) {
+                        handler.post { onTranslated(arText) }
+                    }
+                } catch (_: Exception) {}
+            }
+        })
+    }
+}
