@@ -119,6 +119,26 @@ class StreamActivity : AppCompatActivity()
 		viewModel.session.attachToSurfaceView(binding.surfaceView)
 		viewModel.session.state.observe(this, Observer { this.stateChanged(it) })
 		adjustStreamViewAspect()
+		        val subtitleView = android.widget.TextView(this).apply {
+            textSize = 20f
+            setTextColor(android.graphics.Color.WHITE)
+            setBackgroundColor(android.graphics.Color.parseColor("#B3000000"))
+            setPadding(32, 16, 32, 16)
+            gravity = android.view.Gravity.CENTER
+            visibility = android.view.View.GONE
+        }
+        val params = android.widget.FrameLayout.LayoutParams(
+            android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+            android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+            android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL
+        ).apply { bottomMargin = 48 }
+        (binding.root as? android.view.ViewGroup)?.addView(subtitleView, params)
+
+        SardTranslator(binding.surfaceView) { arabicText ->
+            subtitleView.text = arabicText
+            subtitleView.visibility = android.view.View.VISIBLE
+        }.start()
+
 
 		if(Preferences(this).rumbleEnabled)
 		{
